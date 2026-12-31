@@ -128,6 +128,14 @@ export interface PifOrderSummary {
   orderNumber: string;
   status: PifOrderStatus;
   fulfillmentMode: 'PICKUP' | 'DELIVERY';
+  /**
+   * Where a "Collect myself" order will be collected, as the customer chose
+   * at checkout: 'NAVAL_PARK' or 'DOLPHIN_HILL', with the name to display.
+   * Null on a home-delivery order and on any order placed before the choice
+   * existed. Display only: it decides nothing about who handles the order.
+   */
+  pickupOutlet: string | null;
+  pickupOutletName: string | null;
   customerName: string | null;
   customerMobile: string | null;
   itemCount: number;
@@ -187,6 +195,14 @@ export interface PifOrderDetail {
   status: PifOrderStatus;
   nextSteps: PifOrderStatus[];
   fulfillmentMode: 'PICKUP' | 'DELIVERY';
+  /**
+   * Where a "Collect myself" order will be collected, as the customer chose
+   * at checkout: 'NAVAL_PARK' or 'DOLPHIN_HILL', with the name to display.
+   * Null on a home-delivery order and on any order placed before the choice
+   * existed. Display only: it decides nothing about who handles the order.
+   */
+  pickupOutlet: string | null;
+  pickupOutletName: string | null;
   paymentMethod: string;
   customer: {
     id: string;

@@ -13,10 +13,12 @@ import { useTransactionGuard } from '../../lib/pwa/update-state';
 import { ApiError } from '../../lib/api/client';
 import { fetchMyProfile, type CustomerProfile } from '../../lib/api/customer-api';
 import {
+  PIF_PICKUP_OUTLETS,
   newCheckoutKey,
   placeOrder,
   quoteCart,
   rupees,
+  type PifPickupOutlet,
   type QuoteResult,
 } from '../../lib/api/pif-api';
 
@@ -41,6 +43,12 @@ import {
  * A DOUBLE TAP CANNOT PLACE TWO ORDERS. One random key is made when this
  * screen opens and sent with every attempt, so a retry — or an impatient
  * second press — is answered with the first order rather than a second one.
+ *
+ * COLLECTING MEANS CHOOSING WHERE. "Collect myself" offers the two outlets
+ * and nothing is preselected: the order button stays disabled until the
+ * customer picks one, and the choice is sent with the order. The server
+ * refuses a collection order without it, so this screen is not the rule.
+ * Home delivery asks nothing about outlets and sends none.
  */
 
 /** The officer's own recorded residence, as `/customer/me` reports it. */
@@ -58,6 +66,8 @@ export function PifCheckoutPage() {
   const { showToast } = useToast();
 
   const [mode, setMode] = useState<'DELIVERY' | 'PICKUP'>('DELIVERY');
+  /** The outlet a collection order is collected from. Never preselected. */
+  const [outlet, setOutlet] = useState<PifPickupOutlet | null>(null);
   const [note, setNote] = useState('');
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +144,9 @@ export function PifCheckoutPage() {
         // Omitted deliberately: the server uses the officer's default
         // address, which is the one shown above.
         deliveryAddressId: null,
+        // Only a collection order names an outlet. A delivery order sends
+        // exactly what it always has.
+        ...(mode === 'PICKUP' ? { pickupOutlet: outlet } : {}),
         customerNote: note.trim() === '' ? null : note.trim(),
         idempotencyKey,
       });
@@ -183,7 +196,8 @@ export function PifCheckoutPage() {
   }
 
   const needsAddress = mode === 'DELIVERY' && destination === null;
-  const canSubmit = cart.lines.length > 0 && !needsAddress && !submitting;
+  const needsOutlet = mode === 'PICKUP' && outlet === null;
+  const canSubmit = cart.lines.length > 0 && !needsAddress && !needsOutlet && !submitting;
 
   return (
     <div className="app-shell min-h-screen bg-slate-50">
@@ -245,8 +259,39 @@ export function PifCheckoutPage() {
               </section>
             ) : (
               <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
-                <h2 className="text-sm font-bold text-slate-900">Collect it yourself</h2>
-                <p className="mt-1 text-sm text-slate-600">
+                <fieldset>
+                  <legend className="text-sm font-bold text-slate-900">Collect it yourself</legend>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Choose the outlet you will collect your order from.
+                  </p>
+                  <div className="mt-3 flex flex-col gap-2">
+                    {PIF_PICKUP_OUTLETS.map((option) => {
+                      const chosen = outlet === option.code;
+                      return (
+                        <label
+                          key={option.code}
+                          className={[
+                            'flex min-h-touch cursor-pointer items-center gap-3 rounded-xl border px-3 py-3',
+                            chosen
+                              ? 'border-brand-forest bg-brand-greenLight'
+                              : 'border-slate-300 bg-white',
+                          ].join(' ')}
+                        >
+                          <input
+                            type="radio"
+                            name="pif-pickup-outlet"
+                            value={option.code}
+                            checked={chosen}
+                            onChange={() => setOutlet(option.code)}
+                            className="h-5 w-5 shrink-0 accent-brand-forest"
+                          />
+                          <span className="text-sm font-bold text-slate-900">{option.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+                <p className="mt-3 text-sm text-slate-600">
                   The facility will tell you when your order is ready to collect.
                 </p>
               </section>
@@ -361,6 +406,12 @@ export function PifCheckoutPage() {
             {needsAddress ? (
               <p className="mt-2 text-center text-xs text-slate-500">
                 Add your quarter in your account, or switch to collecting it yourself.
+              </p>
+            ) : null}
+
+            {needsOutlet ? (
+              <p className="mt-2 text-center text-xs text-slate-500">
+                Choose Naval Park Outlet or Dolphin Hill Outlet to place the order.
               </p>
             ) : null}
           </>

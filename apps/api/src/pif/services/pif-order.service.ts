@@ -15,6 +15,7 @@ import {
   PifPricingService,
   type PricedLine,
 } from './pif-pricing.service';
+import { decidePickupOutlet, pickupOutletNote } from '../pif-pickup-outlets';
 
 /**
  * PIF orders: placing one, and what the facility then does with it
@@ -68,6 +69,7 @@ export type OrderErrorCode =
   | 'INVALID_QUANTITY'
   | 'ADDRESS_REQUIRED'
   | 'ADDRESS_NOT_FOUND'
+  | 'OUTLET_REQUIRED'
   | 'ILLEGAL_TRANSITION'
   | 'REASON_REQUIRED'
   | 'ALREADY_FINISHED'
@@ -90,6 +92,11 @@ export interface CheckoutRequest {
   lines: Array<{ productId: string; qty: number }>;
   fulfillmentMode: 'PICKUP' | 'DELIVERY';
   deliveryAddressId?: string | null;
+  /**
+   * 'NAVAL_PARK' or 'DOLPHIN_HILL'. Required when the customer collects the
+   * order themselves; ignored for a delivery. See pif-pickup-outlets.ts.
+   */
+  pickupOutlet?: string | null;
   customerNote?: string | null;
   /** Optional, and the reason a double tap cannot produce two orders. */
   idempotencyKey?: string | null;
@@ -302,6 +309,19 @@ export class PifOrderService {
       throw new OrderError('EMPTY_CART', 'There is nothing in the cart to order.');
     }
 
+    // WHERE A "COLLECT MYSELF" ORDER IS COLLECTED. The customer chooses; the
+    // server never picks an outlet for them, so a PICKUP checkout without a
+    // valid one is refused before anything is priced or written. A DELIVERY
+    // checkout stores none and is otherwise exactly as it was.
+    const outletDecision = decidePickupOutlet(request.fulfillmentMode, request.pickupOutlet);
+    if (!outletDecision.ok) {
+      throw new OrderError(
+        'OUTLET_REQUIRED',
+        'Please choose where you will collect your order: Naval Park Outlet or Dolphin Hill Outlet.'
+      );
+    }
+    const pickupOutlet = outletDecision.outlet;
+
     // Collapse repeated ids rather than writing two lines for one product:
     // pif.order_items has UNIQUE (order_id, product_id) and a tap-happy
     // client should get the quantity it means, not a constraint violation.
@@ -390,7 +410,10 @@ export class PifOrderService {
         reason: null,
         staffId: customerId,
         staffRole: 'CUSTOMER',
-        notes: null,
+        // The chosen collection outlet is saved here, on the order's own
+        // placement record: written with the order, in this transaction,
+        // and never editable afterwards. Null for a delivery.
+        notes: pickupOutlet === null ? null : pickupOutletNote(pickupOutlet),
       });
 
       if (key !== null) {
@@ -456,6 +479,7 @@ export class PifOrderService {
         lines: priced.length,
         total: totals.total,
         fulfillmentMode: request.fulfillmentMode,
+        pickupOutlet,
         paymentMethod: 'COD',
       },
     });

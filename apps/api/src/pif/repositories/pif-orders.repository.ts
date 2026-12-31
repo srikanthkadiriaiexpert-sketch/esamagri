@@ -81,6 +81,12 @@ export interface StaffQueueRecord extends OrderRecord {
   /** 'grocers' | 'fresh-mart' | 'mixed', or NULL when no item resolves one. */
   business_slug: string | null;
   acknowledged: boolean;
+  /**
+   * The `notes` of the order's PLACEMENT event, as stored. A "Collect
+   * myself" order carries the customer's chosen outlet there; read it with
+   * pickupOutletFromNote() (pif-pickup-outlets.ts), never by hand.
+   */
+  placement_notes: string | null;
 }
 
 export interface OrderItemRecord {
@@ -264,6 +270,10 @@ export class PifOrdersRepository {
      *
      * acknowledged: whether an incoming-order alert has been marked Received.
      * Read from the NOTE events that already exist; see ORDER_ACK_MARKER.
+     *
+     * placement_notes: the notes of the order's one PLACEMENT event, which is
+     * where a "Collect myself" order keeps the outlet the customer chose.
+     * Returned as stored and interpreted in one place, pickupOutletFromNote().
      */
     const items = await this.run<StaffQueueRecord>(
       `SELECT ${ORDER_COLUMNS},
@@ -279,7 +289,11 @@ export class PifOrdersRepository {
               EXISTS (SELECT 1 FROM pif.order_events e
                        WHERE e.order_id = o.id
                          AND e.event_type = 'NOTE'
-                         AND e.notes LIKE '${ORDER_ACK_MARKER}%') AS acknowledged
+                         AND e.notes LIKE '${ORDER_ACK_MARKER}%') AS acknowledged,
+              (SELECT pe.notes FROM pif.order_events pe
+                WHERE pe.order_id = o.id
+                  AND pe.event_type = 'PLACEMENT'
+                LIMIT 1) AS placement_notes
          ${ORDER_FROM} ${clause}
         ORDER BY o.created_at DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`,

@@ -1002,7 +1002,12 @@ describe('PIF grocery module (PHASE F, integration, real PostgreSQL + real HTTP)
       const res = await request(server())
         .post('/pif/checkout')
         .set('Authorization', asShopper('pickup'))
-        .send({ lines: [{ productId: saltId, qty: 1 }], fulfillmentMode: 'PICKUP' })
+        .send({
+          lines: [{ productId: saltId, qty: 1 }],
+          fulfillmentMode: 'PICKUP',
+          // A collection order now has to say where it is collected.
+          pickupOutlet: 'NAVAL_PARK',
+        })
         .expect(201);
       const rows = await db.query<{ mode: string; address: string | null }>(
         `SELECT fulfillment_mode AS mode, delivery_address_id::text AS address
@@ -1026,6 +1031,105 @@ describe('PIF grocery module (PHASE F, integration, real PostgreSQL + real HTTP)
       expect(Number(money[0]!.delivery)).toBe(0);
       expect(Number(money[0]!.total)).toBe(22);
       expect(Number(money[0]!.cod)).toBe(22);
+    });
+
+    it('a PICKUP order must name its outlet, and nothing is written when it does not', async () => {
+      const before = await db.query<{ total: string }>(
+        `SELECT count(*)::text AS total FROM pif.orders WHERE customer_id = $1`,
+        [shoppers.get('pickup')!.customerId]
+      );
+
+      // No outlet at all: refused by the service, in words the shopper can act on.
+      const missing = await request(server())
+        .post('/pif/checkout')
+        .set('Authorization', asShopper('pickup'))
+        .send({ lines: [{ productId: saltId, qty: 1 }], fulfillmentMode: 'PICKUP' })
+        .expect(400);
+      expect(missing.body.details.reason).toBe('OUTLET_REQUIRED');
+      expect(missing.body.message).toMatch(/Naval Park Outlet or Dolphin Hill Outlet/);
+
+      // A value that is not one of the two outlets: refused at the door.
+      await request(server())
+        .post('/pif/checkout')
+        .set('Authorization', asShopper('pickup'))
+        .send({
+          lines: [{ productId: saltId, qty: 1 }],
+          fulfillmentMode: 'PICKUP',
+          pickupOutlet: 'SOMEWHERE_ELSE',
+        })
+        .expect(400);
+
+      const after = await db.query<{ total: string }>(
+        `SELECT count(*)::text AS total FROM pif.orders WHERE customer_id = $1`,
+        [shoppers.get('pickup')!.customerId]
+      );
+      expect(after[0]!.total).toBe(before[0]!.total);
+    });
+
+    it('saves the chosen outlet on the order, and the order desk reads it', async () => {
+      const res = await request(server())
+        .post('/pif/checkout')
+        .set('Authorization', asShopper('pickup'))
+        .send({
+          lines: [{ productId: saltId, qty: 1 }],
+          fulfillmentMode: 'PICKUP',
+          pickupOutlet: 'DOLPHIN_HILL',
+        })
+        .expect(201);
+      const pickupOrderId = res.body.orderId as string;
+
+      // STORED: on the order's own placement event, which is append-only.
+      const placement = await db.query<{ notes: string | null; status: string }>(
+        `SELECT notes, status FROM pif.order_events
+          WHERE order_id = $1 AND event_type = 'PLACEMENT'`,
+        [pickupOrderId]
+      );
+      expect(placement).toHaveLength(1);
+      expect(placement[0]!.status).toBe('PLACED');
+      expect(placement[0]!.notes).toBe(
+        '[OUTLET:DOLPHIN_HILL] Customer collects from Dolphin Hill Outlet'
+      );
+
+      // THE ORDER LIST, which is also what the incoming-order alert reads.
+      const queue = await request(server())
+        .get('/admin/pif/orders?status=PLACED&pageSize=100')
+        .set('Authorization', asPifAdmin())
+        .expect(200);
+      const row = (queue.body.items as Array<Record<string, unknown>>).find(
+        (item) => item.id === pickupOrderId
+      );
+      expect(row).toBeDefined();
+      expect(row!.fulfillmentMode).toBe('PICKUP');
+      expect(row!.pickupOutlet).toBe('DOLPHIN_HILL');
+      expect(row!.pickupOutletName).toBe('Dolphin Hill Outlet');
+
+      // THE ORDER DETAIL.
+      const detail = await request(server())
+        .get(`/admin/pif/orders/${pickupOrderId}`)
+        .set('Authorization', asPifAdmin())
+        .expect(200);
+      expect(detail.body.pickupOutlet).toBe('DOLPHIN_HILL');
+      expect(detail.body.pickupOutletName).toBe('Dolphin Hill Outlet');
+      // Still an ordinary new order: the outlet moved nothing along.
+      expect(detail.body.status).toBe('PLACED');
+      expect(detail.body.nextSteps).toEqual(['ACCEPTED', 'CANCELLED']);
+    });
+
+    it('a DELIVERY order carries no outlet, in the list and in the detail', async () => {
+      // The order placed at the top of this section, by home delivery.
+      const detail = await request(server())
+        .get(`/admin/pif/orders/${orderId}`)
+        .set('Authorization', asPifAdmin())
+        .expect(200);
+      expect(detail.body.fulfillmentMode).toBe('DELIVERY');
+      expect(detail.body.pickupOutlet).toBeNull();
+      expect(detail.body.pickupOutletName).toBeNull();
+
+      const placement = await db.query<{ notes: string | null }>(
+        `SELECT notes FROM pif.order_events WHERE order_id = $1 AND event_type = 'PLACEMENT'`,
+        [orderId]
+      );
+      expect(placement[0]!.notes).toBeNull();
     });
 
     it('refuses an address belonging to someone else', async () => {

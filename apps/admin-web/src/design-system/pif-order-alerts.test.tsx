@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { StaffSession } from '../lib/api/admin-api';
 import { pifAdmin, pifCashier, rikAdmin } from '../test/staff-session';
@@ -212,6 +212,94 @@ describe('the alert itself', () => {
     api.fetchOrders.mockRejectedValue(new Error('offline'));
     render(<PifOrderAlerts />);
     expect(await screen.findByText(/not reaching the server/i)).toBeInTheDocument();
+  });
+});
+
+// ===================================================================
+describe('the collection outlet on an alert', () => {
+  it('names NAVAL PARK OUTLET on a collection order placed for Naval Park', async () => {
+    api.fetchOrders.mockResolvedValue(
+      page([
+        order({
+          fulfillmentMode: 'PICKUP',
+          pickupOutlet: 'NAVAL_PARK',
+          pickupOutletName: 'Naval Park Outlet',
+        }),
+      ])
+    );
+    render(<PifOrderAlerts />);
+
+    expect(await screen.findByText('NAVAL PARK OUTLET')).toBeInTheDocument();
+    expect(screen.queryByText('DOLPHIN HILL OUTLET')).not.toBeInTheDocument();
+    // Still the same alert: the order number, the total and Received.
+    expect(screen.getByText('PIF-20261105-0003')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Received' })).toBeEnabled();
+  });
+
+  it('names DOLPHIN HILL OUTLET on a collection order placed for Dolphin Hill', async () => {
+    api.fetchOrders.mockResolvedValue(
+      page([
+        order({
+          fulfillmentMode: 'PICKUP',
+          pickupOutlet: 'DOLPHIN_HILL',
+          pickupOutletName: 'Dolphin Hill Outlet',
+        }),
+      ])
+    );
+    render(<PifOrderAlerts />);
+
+    expect(await screen.findByText('DOLPHIN HILL OUTLET')).toBeInTheDocument();
+    expect(screen.queryByText('NAVAL PARK OUTLET')).not.toBeInTheDocument();
+  });
+
+  it('shows each order its own outlet when both arrive together', async () => {
+    api.fetchOrders.mockResolvedValue(
+      page([
+        order({
+          id: 'order-np',
+          orderNumber: 'PIF-20261105-0004',
+          fulfillmentMode: 'PICKUP',
+          pickupOutlet: 'NAVAL_PARK',
+          pickupOutletName: 'Naval Park Outlet',
+        }),
+        order({
+          id: 'order-dh',
+          orderNumber: 'PIF-20261105-0005',
+          fulfillmentMode: 'PICKUP',
+          pickupOutlet: 'DOLPHIN_HILL',
+          pickupOutletName: 'Dolphin Hill Outlet',
+        }),
+      ])
+    );
+    render(<PifOrderAlerts />);
+
+    const navalPark = (await screen.findByText('PIF-20261105-0004')).closest('li') as HTMLElement;
+    const dolphinHill = screen.getByText('PIF-20261105-0005').closest('li') as HTMLElement;
+    expect(within(navalPark).getByText('NAVAL PARK OUTLET')).toBeInTheDocument();
+    expect(within(navalPark).queryByText('DOLPHIN HILL OUTLET')).not.toBeInTheDocument();
+    expect(within(dolphinHill).getByText('DOLPHIN HILL OUTLET')).toBeInTheDocument();
+    expect(within(dolphinHill).queryByText('NAVAL PARK OUTLET')).not.toBeInTheDocument();
+  });
+
+  it('shows no outlet on a home-delivery order, which looks exactly as it did', async () => {
+    api.fetchOrders.mockResolvedValue(
+      page([order({ fulfillmentMode: 'DELIVERY', pickupOutlet: null, pickupOutletName: null })])
+    );
+    render(<PifOrderAlerts />);
+
+    expect(await screen.findByText('PIF-20261105-0003')).toBeInTheDocument();
+    expect(screen.queryByText(/OUTLET/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/customer collects/i)).not.toBeInTheDocument();
+  });
+
+  it('shows no outlet when the server sends none at all, as for an order placed before the choice existed', async () => {
+    // order() carries neither field, exactly like an older payload.
+    api.fetchOrders.mockResolvedValue(page([order({ fulfillmentMode: 'PICKUP' })]));
+    render(<PifOrderAlerts />);
+
+    expect(await screen.findByText('PIF-20261105-0003')).toBeInTheDocument();
+    expect(screen.queryByText(/OUTLET/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/undefined/i)).not.toBeInTheDocument();
   });
 });
 

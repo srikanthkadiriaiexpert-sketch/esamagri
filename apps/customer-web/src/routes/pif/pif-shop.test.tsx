@@ -651,9 +651,117 @@ describe('checkout — cash on delivery, and a real order', () => {
     expect(screen.getByRole('button', { name: /place order \(cash on delivery\)/i })).toBeDisabled();
 
     await userEvent.click(screen.getByRole('tab', { name: /collect myself/i }));
+    // Collecting means choosing where: the button waits for an outlet.
+    await userEvent.click(screen.getByRole('radio', { name: 'Naval Park Outlet' }));
     expect(screen.getByRole('button', { name: /place order \(cash on delivery\)/i })).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: /place order \(cash on delivery\)/i }));
     expect((api.placeOrder.mock.calls[0]![0] as { fulfillmentMode: string }).fulfillmentMode).toBe('PICKUP');
+  });
+});
+
+describe('collect myself — choosing the outlet', () => {
+  const goToCheckout = async () => {
+    renderShop('/pif/products/prod-rice');
+    await screen.findByRole('article', { name: 'Sona Masoori rice' });
+    await userEvent.click(screen.getByRole('button', { name: /add to cart/i }));
+    await screen.findByText('Your cart');
+    await userEvent.click(await screen.findByRole('button', { name: /proceed to checkout/i }));
+    await screen.findByText('Checkout');
+  };
+  const placeButton = () =>
+    screen.getByRole('button', { name: /place order \(cash on delivery\)/i });
+
+  it('asks nothing about outlets for a home delivery', async () => {
+    await goToCheckout();
+
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByText('Naval Park Outlet')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dolphin Hill Outlet')).not.toBeInTheDocument();
+  });
+
+  it('offers exactly the two outlets when the shopper chooses to collect, with neither preselected', async () => {
+    await goToCheckout();
+    await userEvent.click(screen.getByRole('tab', { name: /collect myself/i }));
+
+    const options = screen.getAllByRole('radio');
+    expect(options).toHaveLength(2);
+    expect(screen.getByRole('radio', { name: 'Naval Park Outlet' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Dolphin Hill Outlet' })).not.toBeChecked();
+  });
+
+  it('will not place a collection order until an outlet is chosen', async () => {
+    await goToCheckout();
+    await userEvent.click(screen.getByRole('tab', { name: /collect myself/i }));
+
+    expect(placeButton()).toBeDisabled();
+    expect(
+      screen.getByText(/choose naval park outlet or dolphin hill outlet to place the order/i)
+    ).toBeInTheDocument();
+    await userEvent.click(placeButton());
+    expect(api.placeOrder).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Dolphin Hill Outlet' }));
+    expect(placeButton()).toBeEnabled();
+    expect(
+      screen.queryByText(/choose naval park outlet or dolphin hill outlet to place the order/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it('sends Naval Park when Naval Park is chosen', async () => {
+    await goToCheckout();
+    await userEvent.click(screen.getByRole('tab', { name: /collect myself/i }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Naval Park Outlet' }));
+    await userEvent.click(placeButton());
+
+    expect(api.placeOrder).toHaveBeenCalledTimes(1);
+    const sent = api.placeOrder.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent.fulfillmentMode).toBe('PICKUP');
+    expect(sent.pickupOutlet).toBe('NAVAL_PARK');
+  });
+
+  it('sends Dolphin Hill when Dolphin Hill is chosen, and the last choice wins', async () => {
+    await goToCheckout();
+    await userEvent.click(screen.getByRole('tab', { name: /collect myself/i }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Naval Park Outlet' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Dolphin Hill Outlet' }));
+    expect(screen.getByRole('radio', { name: 'Naval Park Outlet' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Dolphin Hill Outlet' })).toBeChecked();
+    await userEvent.click(placeButton());
+
+    const sent = api.placeOrder.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent.fulfillmentMode).toBe('PICKUP');
+    expect(sent.pickupOutlet).toBe('DOLPHIN_HILL');
+  });
+
+  it('sends NO outlet with a home delivery, even after one was chosen and the shopper switched back', async () => {
+    await goToCheckout();
+    await userEvent.click(screen.getByRole('tab', { name: /collect myself/i }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Naval Park Outlet' }));
+    await userEvent.click(screen.getByRole('tab', { name: /home delivery/i }));
+    await userEvent.click(placeButton());
+
+    const sent = api.placeOrder.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent.fulfillmentMode).toBe('DELIVERY');
+    expect(sent).not.toHaveProperty('pickupOutlet');
+  });
+
+  it('shows the server’s refusal if a collection order is refused for want of an outlet', async () => {
+    api.placeOrder.mockRejectedValue(
+      new ApiError(400, {
+        code: 'VALIDATION_FAILED',
+        message:
+          'Please choose where you will collect your order: Naval Park Outlet or Dolphin Hill Outlet.',
+        details: { reason: 'OUTLET_REQUIRED' },
+      })
+    );
+    await goToCheckout();
+    await userEvent.click(screen.getByRole('tab', { name: /collect myself/i }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Naval Park Outlet' }));
+    await userEvent.click(placeButton());
+
+    expect(await screen.findByText(/the order was not placed/i)).toBeInTheDocument();
+    expect(screen.getByText(/please choose where you will collect your order/i)).toBeInTheDocument();
+    expect(screen.queryByText(/your order number/i)).not.toBeInTheDocument();
   });
 });
 

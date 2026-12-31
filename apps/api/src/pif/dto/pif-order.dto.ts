@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { CartLineDto } from './pif-catalogue.dto';
+import { PICKUP_OUTLET_CODES, type PickupOutletCode } from '../pif-pickup-outlets';
 
 /** Placing an order (PHASE F). Quantities and ids only — see QuoteDto. */
 export class CheckoutDto {
@@ -24,6 +25,16 @@ export class CheckoutDto {
   @IsOptional()
   @IsUUID()
   deliveryAddressId?: string | null;
+
+  /**
+   * Where a "Collect myself" order will be collected: one of the two
+   * outlets. Optional HERE because a delivery order has none; the service
+   * refuses a PICKUP checkout that does not name one (OUTLET_REQUIRED), so
+   * the rule lives beside the fulfilment mode it depends on.
+   */
+  @IsOptional()
+  @IsIn(PICKUP_OUTLET_CODES)
+  pickupOutlet?: PickupOutletCode | null;
 
   @IsOptional()
   @IsString()

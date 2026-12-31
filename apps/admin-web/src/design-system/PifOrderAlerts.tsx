@@ -1,4 +1,5 @@
 import { PrimaryButton, SecondaryButton } from './ConfigUI';
+import { PifOutletBadge } from './PifOutletBadge';
 import { rupees, type PifOrderSummary } from '../lib/api/pif-admin-api';
 import { usePifOrderAlerts } from '../lib/orders/usePifOrderAlerts';
 import { useStaffAuth } from '../lib/auth/StaffAuthContext';
@@ -98,6 +99,20 @@ export function PifOrderAlerts() {
                     {rupees(order.total)}
                   </span>
                 </div>
+                {/*
+                  WHERE THE CUSTOMER WILL COLLECT, when they chose to collect:
+                  the outlet's name, in capitals, directly under the order
+                  number so it is the first thing read after it. Nothing is
+                  rendered for a home delivery or an order without an outlet.
+                */}
+                {order.pickupOutlet ? (
+                  <p className="mt-1">
+                    <PifOutletBadge outlet={order.pickupOutlet} name={order.pickupOutletName} />
+                    <span className="ml-2 text-xs font-semibold text-slate-700">
+                      Customer collects
+                    </span>
+                  </p>
+                ) : null}
                 <p className="mt-0.5 text-xs text-slate-600">
                   {businessLabel(order.business)} · {placedLabel(order.placedAt)} ·{' '}
                   {order.itemCount === 1 ? '1 item' : `${order.itemCount} items`}

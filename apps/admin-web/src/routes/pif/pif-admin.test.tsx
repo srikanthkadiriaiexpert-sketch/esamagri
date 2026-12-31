@@ -593,3 +593,88 @@ describe('PifOrdersPage — the order desk', () => {
     expect(api.addOrderNote).toHaveBeenCalledWith('order-1', 'Call before leaving');
   });
 });
+
+describe('PifOrdersPage — the collection outlet', () => {
+  const collection = (outlet: 'NAVAL_PARK' | 'DOLPHIN_HILL', name: string) => {
+    api.fetchOrders.mockResolvedValue({
+      items: [orderSummary({ fulfillmentMode: 'PICKUP', pickupOutlet: outlet, pickupOutletName: name })],
+      total: 1,
+    });
+    api.fetchOrder.mockResolvedValue(
+      orderDetail({
+        fulfillmentMode: 'PICKUP',
+        deliveryAddress: null,
+        pickupOutlet: outlet,
+        pickupOutletName: name,
+      })
+    );
+  };
+
+  it('shows NAVAL PARK OUTLET on the list row of a Naval Park collection order', async () => {
+    collection('NAVAL_PARK', 'Naval Park Outlet');
+    renderPage(<PifOrdersPage />);
+
+    const row = (await screen.findByText(/PIF-20261009-0001 · New order/)).closest(
+      'button'
+    ) as HTMLElement;
+    expect(within(row).getByText('NAVAL PARK OUTLET')).toBeInTheDocument();
+    expect(within(row).getByText(/Pickup/)).toBeInTheDocument();
+    expect(screen.queryByText('DOLPHIN HILL OUTLET')).not.toBeInTheDocument();
+  });
+
+  it('shows DOLPHIN HILL OUTLET on the list row of a Dolphin Hill collection order', async () => {
+    collection('DOLPHIN_HILL', 'Dolphin Hill Outlet');
+    renderPage(<PifOrdersPage />);
+
+    const row = (await screen.findByText(/PIF-20261009-0001 · New order/)).closest(
+      'button'
+    ) as HTMLElement;
+    expect(within(row).getByText('DOLPHIN HILL OUTLET')).toBeInTheDocument();
+    expect(screen.queryByText('NAVAL PARK OUTLET')).not.toBeInTheDocument();
+  });
+
+  it('shows the outlet at the top of the opened order, and says where the customer collects', async () => {
+    collection('DOLPHIN_HILL', 'Dolphin Hill Outlet');
+    renderPage(<PifOrdersPage />);
+    await userEvent.click(await screen.findByText(/PIF-20261009-0001/));
+
+    const banner = await screen.findByRole('group', { name: 'Collection outlet' });
+    expect(within(banner).getByText('DOLPHIN HILL OUTLET')).toBeInTheDocument();
+    expect(screen.getByText('Customer collects at Dolphin Hill Outlet')).toBeInTheDocument();
+    expect(screen.queryByText('Customer collects at the facility')).not.toBeInTheDocument();
+  });
+
+  it('changes no step: a collection order offers exactly what the server says comes next', async () => {
+    collection('NAVAL_PARK', 'Naval Park Outlet');
+    renderPage(<PifOrdersPage />);
+    await userEvent.click(await screen.findByText(/PIF-20261009-0001/));
+
+    await screen.findByRole('group', { name: 'Collection outlet' });
+    expect(screen.getByRole('button', { name: 'Accepted' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Accepted' }));
+    // The same request as before the outlet existed: a status and nothing else.
+    expect(api.recordOrderStatus).toHaveBeenCalledWith('order-1', { status: 'ACCEPTED' });
+  });
+
+  it('shows no outlet on a home-delivery order, in the list or in the order', async () => {
+    renderPage(<PifOrdersPage />);
+    await userEvent.click(await screen.findByText(/PIF-20261009-0001/));
+
+    expect(await screen.findByText('Home, F-401, Near the water tank')).toBeInTheDocument();
+    expect(screen.queryByText(/OUTLET/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Collection outlet' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the old wording for a collection order that has no outlet', async () => {
+    api.fetchOrders.mockResolvedValue({
+      items: [orderSummary({ fulfillmentMode: 'PICKUP' })],
+      total: 1,
+    });
+    api.fetchOrder.mockResolvedValue(orderDetail({ fulfillmentMode: 'PICKUP', deliveryAddress: null }));
+    renderPage(<PifOrdersPage />);
+    await userEvent.click(await screen.findByText(/PIF-20261009-0001/));
+
+    expect(await screen.findByText('Customer collects at the facility')).toBeInTheDocument();
+    expect(screen.queryByText(/OUTLET/)).not.toBeInTheDocument();
+  });
+});

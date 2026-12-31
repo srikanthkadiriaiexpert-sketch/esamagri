@@ -207,6 +207,7 @@ export class PifController {
         lines: dto.lines,
         fulfillmentMode: dto.fulfillmentMode,
         deliveryAddressId: dto.deliveryAddressId ?? null,
+        pickupOutlet: dto.pickupOutlet ?? null,
         customerNote: dto.customerNote ?? null,
         idempotencyKey: dto.idempotencyKey ?? null,
       });

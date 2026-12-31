@@ -348,6 +348,20 @@ export function quoteCart(
 }
 
 /**
+ * THE TWO OUTLETS A "COLLECT MYSELF" ORDER CAN BE COLLECTED FROM.
+ *
+ * The codes are what is sent and stored; the names are what the customer
+ * reads. The server holds the same two codes and refuses anything else, so
+ * this list is a convenience for the checkout screen and not the rule.
+ */
+export type PifPickupOutlet = 'NAVAL_PARK' | 'DOLPHIN_HILL';
+
+export const PIF_PICKUP_OUTLETS: ReadonlyArray<{ code: PifPickupOutlet; name: string }> = [
+  { code: 'NAVAL_PARK', name: 'Naval Park Outlet' },
+  { code: 'DOLPHIN_HILL', name: 'Dolphin Hill Outlet' },
+];
+
+/**
  * Place the order. Cash on delivery, and no payment is simulated anywhere.
  *
  * `idempotencyKey` is why a double tap, a retry or a flaky connection cannot
@@ -357,6 +371,11 @@ export function placeOrder(body: {
   lines: Array<{ productId: string; qty: number }>;
   fulfillmentMode: 'PICKUP' | 'DELIVERY';
   deliveryAddressId?: string | null;
+  /**
+   * Where a "Collect myself" order will be collected. The server refuses a
+   * PICKUP order without one; a delivery order sends none.
+   */
+  pickupOutlet?: PifPickupOutlet | null;
   customerNote?: string | null;
   idempotencyKey: string;
 }): Promise<{

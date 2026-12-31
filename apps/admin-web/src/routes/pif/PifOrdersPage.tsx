@@ -12,6 +12,7 @@ import {
   TextInput,
 } from '../../design-system/ConfigUI';
 import { ProductImage } from './ProductImage';
+import { PifOutletBadge } from '../../design-system/PifOutletBadge';
 import {
   addOrderNote,
   fetchOrder,
@@ -140,6 +141,17 @@ export function PifOrdersPage() {
                   ].join(' ')}
                 >
                   <span className="min-w-0">
+                    {/*
+                      THE COLLECTION OUTLET, above the order number, on a
+                      "Collect myself" order whose customer chose one. A
+                      delivery row, and any order without an outlet, renders
+                      nothing here and looks exactly as it did.
+                    */}
+                    {order.pickupOutlet ? (
+                      <span className="mb-1 block">
+                        <PifOutletBadge outlet={order.pickupOutlet} name={order.pickupOutletName} />
+                      </span>
+                    ) : null}
                     <span className="block truncate text-sm font-semibold text-slate-900">
                       {order.orderNumber} · {statusLabel(order.status)}
                     </span>
@@ -233,6 +245,24 @@ function OrderPanel({ orderId, onChanged }: { orderId: string; onChanged: () => 
       {notice ? <ConfigNotice>{notice}</ConfigNotice> : null}
       {error ? <ConfigError error={error} /> : null}
 
+      {/*
+        THE COLLECTION OUTLET, at the very top of the order and large, so
+        whoever opens it reads where the customer is coming before anything
+        else. Shown only on an order that has one; it changes no step below.
+      */}
+      {order.pickupOutlet ? (
+        <div
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+          role="group"
+          aria-label="Collection outlet"
+        >
+          <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Customer collects from
+          </span>
+          <PifOutletBadge outlet={order.pickupOutlet} name={order.pickupOutletName} size="lg" />
+        </div>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <h3 className="text-sm font-bold text-slate-900">Customer</h3>
@@ -244,7 +274,9 @@ function OrderPanel({ orderId, onChanged }: { orderId: string; onChanged: () => 
           <p className="text-sm text-slate-700">
             {order.fulfillmentMode === 'DELIVERY'
               ? (order.deliveryAddress ?? '—')
-              : 'Customer collects at the facility'}
+              : order.pickupOutletName
+                ? `Customer collects at ${order.pickupOutletName}`
+                : 'Customer collects at the facility'}
           </p>
           {order.customerNote === null ? null : (
             <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">

@@ -43,6 +43,7 @@ import {
 import { OrderNoteDto, OrderStatusDto } from './dto/pif-order.dto';
 import { ImportRowsQueryDto } from './dto/pif-import.dto';
 import { imageUrl, productView } from './pif.controller';
+import { pickupOutletFromNote, pickupOutletName } from './pif-pickup-outlets';
 import type { ProductRecord } from './repositories/pif-catalogue.repository';
 import type {
   OrderEventRecord,
@@ -718,11 +719,20 @@ function adminProductView(product: ProductRecord) {
 }
 
 function orderQueueView(order: StaffQueueRecord) {
+  const pickupOutlet = pickupOutletFromNote(order.placement_notes);
   return {
     id: order.id,
     orderNumber: order.order_number,
     status: order.status,
     fulfillmentMode: order.fulfillment_mode,
+    /*
+     * WHERE A "COLLECT MYSELF" ORDER WILL BE COLLECTED, as the customer chose
+     * at checkout: 'NAVAL_PARK' | 'DOLPHIN_HILL', with the name to display.
+     * Null on a delivery order and on any order placed before the choice
+     * existed. Display only -- it routes nothing and restricts nobody.
+     */
+    pickupOutlet,
+    pickupOutletName: pickupOutletName(pickupOutlet),
     customerName: order.customer_name,
     customerMobile: order.customer_mobile,
     itemCount: order.item_count,
@@ -753,12 +763,20 @@ function staffOrderView(
   events: OrderEventRecord[],
   nextSteps: readonly string[]
 ) {
+  // The same value the queue shows, read from the same place: the notes of
+  // this order's PLACEMENT event. The history below still carries that note
+  // as written, so nothing is hidden by lifting it out here.
+  const pickupOutlet = pickupOutletFromNote(
+    events.find((event) => event.event_type === 'PLACEMENT')?.notes
+  );
   return {
     id: order.id,
     orderNumber: order.order_number,
     status: order.status,
     nextSteps,
     fulfillmentMode: order.fulfillment_mode,
+    pickupOutlet,
+    pickupOutletName: pickupOutletName(pickupOutlet),
     paymentMethod: order.payment_method,
     customer: {
       id: order.customer_id,
